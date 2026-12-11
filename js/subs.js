@@ -12,6 +12,21 @@ const CYCLES = [
 const COLORS = ['#0EA5E9', '#22C55E', '#EAB308', '#F97316', '#EF4444', '#EC4899', '#A855F7', '#6366F1', '#14B8A6', '#64748B'];
 const SUB_REMIND = [3, 0];
 
+// تطبيع للبحث والمطابقة: يتجاهل المسافات والهمزات والتاء المربوطة والياء
+const norm = (t) => String(t || '').toLowerCase().normalize('NFKD').replace(/[\u064B-\u065F\u0670]/g, '')
+  .replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه').replace(/[^a-z0-9\u0600-\u06FF]/g, '');
+const VISIBLE = BRANDS.filter((b) => !b.hidden);
+const matches = (b, q) => !q || norm(b.name).includes(q) || b.id.includes(q) || (b.aka || '').split(' ').some((w) => norm(w).includes(q)) || norm(b.aka).includes(q);
+// يربط اسم مكتوب يدويًا بخدمة معروفة: «قوقل درايف» ← Google Drive
+export function guessBrand(name) {
+  const n = norm(name);
+  if (n.length < 3) return null;
+  return VISIBLE.find((b) => norm(b.name) === n || (b.aka || '').split(/\s{2,}|,/).some((w) => norm(w) === n)
+    || norm(b.aka).includes(n) && n.length >= 4) || null;
+}
+const siteUrl = (s) => (/^https?:\/\//i.test(s) ? s : 'https://' + s);
+const siteLabel = (s) => String(s || '').replace(/^https?:\/\//i, '').replace(/^www\./i, '').replace(/\/$/, '');
+
 export function createSubs(ui) {
   const { $, $$, esc, num, toast, openSheet, closeSheet, head, ICON, greg, hij, rel, buzz, download, setHTML, unitLabel } = ui;
   const view = { f: 'all' };
@@ -43,7 +58,17 @@ export function createSubs(ui) {
   const whenText = (it) => it.days <= 0 ? 'اليوم' : rel(it.next);
 
   // ===== الصفحة =====
+  // اشتراك مكتوب يدويًا واسمه يطابق خدمة معروفة: نعطيه شعارها وموقعها مرة وحدة
+  function autoLink() {
+    for (const s of S.list('sub')) {
+      if (s.service || s.linkChecked) continue;
+      const b = guessBrand(s.name);
+      S.upsert({ ...s, last: s.start || s.last, linkChecked: true, ...(b ? { service: b.id, site: s.site || b.site || '' } : {}) });
+    }
+  }
+
   function render() {
+    autoLink();
     const root = $('#subsView');
     const all = S.list('sub').map(decorate);
     const active = all.filter((s) => !s.cancelled);
@@ -71,10 +96,10 @@ export function createSubs(ui) {
     if (!all.length) {
       setHTML(root, `
         <div class="empty subs-empty">
-          <div class="logo-cloud">${['netflix', 'spotify', 'shahid', 'icloud', 'youtube', 'chatgpt', 'snapchat', 'psplus'].map((id, k) =>
+          <div class="logo-cloud">${['photoshop', 'illustrator', 'canva', 'figma', 'googledrive', 'chatgpt', 'claude', 'capcut'].map((id, k) =>
             `<span style="--k:${k}">${logo({ service: id })}</span>`).join('')}</div>
           <h2>كل اشتراكاتك في مكان واحد</h2>
-          <p>سجّل اشتراكاتك — نتفلكس، شاهد، سبوتيفاي، آي كلاود… ونحسب لك كم تدفع بالشهر والسنة، ونذكّرك قبل كل تجديد وقبل ما تنتهي التجربة المجانية.</p>
+          <p>سجّل اشتراكاتك — أدوبي، كانفا، قوقل درايف، ChatGPT… ونحسب لك كم تدفع بالشهر والسنة، ونذكّرك قبل كل تجديد وقبل ما تنتهي التجربة المجانية.</p>
           <button class="btn primary" data-sub-act="add">${ICON.plus} أضف أول اشتراك</button>
         </div>`);
       return;
@@ -104,7 +129,7 @@ export function createSubs(ui) {
           <span class="meta">
             <b class="name">${esc(s.name)}</b>
             <span class="sub">${s.price ? `${esc(m(s.price, s.currency))} · ` : ''}${esc(cycleText(s.every, num))}</span>
-            <span class="tags">${s.trialLive ? '<span class="tag trial">تجربة مجانية</span>' : ''}${s.cancelled ? '<span class="tag off">ملغي</span>' : ''}${s.payment ? `<span class="tag">${esc(s.payment)}</span>` : ''}</span>
+            <span class="tags">${s.trialLive ? '<span class="tag trial">تجربة مجانية</span>' : ''}${s.cancelled ? '<span class="tag off">ملغي</span>' : ''}${s.site ? `<span class="tag site">🌐 ${esc(siteLabel(s.site))}</span>` : ''}${s.payment ? `<span class="tag">${esc(s.payment)}</span>` : ''}</span>
           </span>
           ${s.cancelled ? '' : `<span class="when"><b>${s.days <= 0 ? '!' : num(s.days)}</b><small>${s.days <= 0 ? 'اليوم' : unitLabel(s.days)}</small></span>`}
           ${s.cancelled ? '' : `<span class="renew">${s.trialLive ? 'تنتهي التجربة' : 'يتجدد'} ${esc(greg(s.next, 'short'))}<em>${esc(whenText(s))}</em></span>`}
@@ -116,27 +141,20 @@ export function createSubs(ui) {
     let cat = '', q = '';
     const grid = () => {
       const qq = q.trim().toLowerCase();
-      const list = BRANDS.filter((b) => (!cat || b.cat === cat) && (!qq || b.name.toLowerCase().includes(qq) || b.id.includes(qq)));
+      const list = VISIBLE.filter((b) => (!cat || b.cat === cat) && matches(b, norm(qq)));
       return list.map((b) => `<button class="brand-tile" data-brand="${b.id}">${logo({ service: b.id })}<span>${esc(b.name)}</span></button>`).join('')
         + `<button class="brand-tile custom" data-brand="">${logo({ name: '+', color: '#475569' })}<span>خدمة أخرى</span></button>`;
     };
     openSheet(`
       ${head('اختر الخدمة')}
       <label class="search" style="margin-bottom:10px"><span class="search-icon">${ICON.search}</span>
-        <input id="bq" type="search" placeholder="ابحث: نتفلكس، Spotify…" autocomplete="off"></label>
-      <div class="chips scroll" id="bcats" style="margin-bottom:12px">${[{ id: '', name: 'الكل' }, ...SUB_CATS.filter((c) => BRANDS.some((b) => b.cat === c.id))].map((c) =>
+        <input id="bq" type="search" placeholder="ابحث: فوتوشوب، قوقل درايف، ChatGPT…" autocomplete="off"></label>
+      <div class="chips scroll" id="bcats" style="margin-bottom:12px">${[{ id: '', name: 'الكل' }, ...SUB_CATS.filter((c) => VISIBLE.some((b) => b.cat === c.id))].map((c) =>
         `<button class="chip" data-cat="${c.id}" aria-pressed="${c.id === cat}">${esc(c.name)}</button>`).join('')}</div>
       <div class="brand-grid" id="bgrid">${grid()}</div>
       <p class="hint" style="text-align:center;margin-top:14px">الشعارات لأصحابها، وتظهر هنا للتعريف بالخدمة فقط.</p>`, (root) => {
       const g = $('#bgrid', root);
       $('#bq', root).addEventListener('input', (e) => { q = e.target.value; g.innerHTML = grid(); });
-      // عربي ← إنجليزي لأشهر الأسماء عشان البحث بالعربي يلقاها
-      const AR = { 'نتفلكس': 'netflix', 'نتفليكس': 'netflix', 'سبوتيفاي': 'spotify', 'يوتيوب': 'youtube', 'ابل': 'apple', 'آبل': 'apple', 'ايكلاود': 'icloud', 'آي كلاود': 'icloud', 'سناب': 'snapchat', 'تليجرام': 'telegram', 'تيليجرام': 'telegram', 'بلايستيشن': 'psplus', 'سوني': 'psplus', 'اكس بوكس': 'xbox', 'ديزني': 'disney', 'امازون': 'prime', 'أمازون': 'prime', 'برايم': 'prime', 'كانفا': 'canva', 'ادوبي': 'adobe', 'شات جي بي تي': 'chatgpt', 'جي بي تي': 'chatgpt', 'كلود': 'claude', 'جيميناي': 'gemini', 'نون': 'noon', 'كريم': 'careem', 'طلبات': 'talabat', 'اوبر': 'uber', 'أوبر': 'uber', 'قوقل': 'googleone', 'جوجل': 'googleone', 'مايكروسوفت': 'ms365', 'اوفيس': 'ms365', 'تويتر': 'x', 'ديسكورد': 'discord', 'اس تي سي': 'stc', 'زين': 'zain', 'موبايلي': 'mobily', 'كاب كات': 'capcut', 'نوشن': 'notion', 'فيقما': 'figma', 'دولينجو': 'duolingo' };
-      $('#bq', root).addEventListener('input', (e) => {
-        const v = e.target.value.trim();
-        const hit = Object.keys(AR).find((k) => k.includes(v) && v.length >= 2);
-        if (hit) { q = AR[hit]; g.innerHTML = grid(); q = v; }
-      });
       $('#bcats', root).onclick = (e) => {
         const c = e.target.closest('[data-cat]'); if (!c) return;
         cat = c.dataset.cat;
@@ -160,6 +178,7 @@ export function createSubs(ui) {
       every: src.every ? { ...src.every } : { n: 1, unit: 'm' },
       start: src.start || src.last || D.today(), trial: !!src.trial, trialEnd: src.trialEnd || D.addDays(D.today(), 7),
       remind: [...(src.remind || SUB_REMIND)], payment: src.payment || '', notes: src.notes || '', cancelled: !!src.cancelled,
+      site: src.site ?? (brandById(src.service)?.site || ''),
       cancelledOn: src.cancelledOn || '',
     };
     let custom = !CYCLES.some((c) => !c.custom && same(c, st.every));
@@ -181,7 +200,7 @@ export function createSubs(ui) {
           <div class="swatches">${COLORS.map((c) => `<button type="button" data-color="${c}" style="--c:${c}" aria-pressed="${st.color === c}" aria-label="لون"></button>`).join('')}</div>
         </div>
         <div class="field">
-          <label class="label" for="s-price">السعر</label>
+          <label class="label" for="s-price">السعر <span class="muted">(اختياري)</span></label>
           <div class="row">
             <input class="input grow price-input" id="s-price" inputmode="decimal" placeholder="0" value="${esc(st.price)}">
             <select class="input" id="s-cur" style="width:auto">${CURRENCIES.map((c) => `<option value="${c.code}" ${c.code === st.currency ? 'selected' : ''}>${c.label}</option>`).join('')}</select>
@@ -209,6 +228,10 @@ export function createSubs(ui) {
         <div class="field">
           <div class="label">ذكّرني</div>
           <div class="chips" id="s-remind">${REMIND_OPTIONS.map((o) => `<button type="button" class="chip" data-d="${o.d}">${o.label}</button>`).join('')}</div>
+        </div>
+        <div class="field">
+          <label class="label" for="s-site">الموقع الإلكتروني (اختياري)</label>
+          <input class="input" id="s-site" dir="ltr" inputmode="url" autocomplete="off" maxlength="120" value="${esc(st.site)}" placeholder="مثال: adobe.com">
         </div>
         <div class="field">
           <label class="label" for="s-pay">طريقة الدفع (اختياري)</label>
@@ -278,7 +301,9 @@ export function createSubs(ui) {
         } else if (t.id === 's-change') {
           read();
           const keep = { ...st };
-          openPicker((b) => openEditor({ ...keep, service: b ? b.id : '', name: b ? (keep.name && brandById(keep.service)?.name !== keep.name ? keep.name : b.name) : keep.name }));
+          const oldSite = brandById(keep.service)?.site || '';
+          openPicker((b) => openEditor({ ...keep, service: b ? b.id : '', name: b ? (keep.name && brandById(keep.service)?.name !== keep.name ? keep.name : b.name) : keep.name,
+            site: !keep.site || keep.site === oldSite ? (b?.site || '') : keep.site }));
         }
       });
       f('sed').addEventListener('submit', (e) => {
@@ -288,6 +313,7 @@ export function createSubs(ui) {
         if (!D.parse(st.start)) { f('s-start').focus(); return; }
         if (st.trial && !D.parse(st.trialEnd)) { f('s-trial-end').focus(); return; }
         st.payment = f('s-pay').value;
+        st.site = siteLabel(f('s-site').value.trim().replace(/\s+/g, ''));
         st.notes = f('s-notes').value;
         if (!st.color && !brand()) st.color = COLORS[Math.abs([...st.name].reduce((a, c) => a + c.charCodeAt(0), 0)) % COLORS.length];
         S.prefs.currency = st.currency; S.savePrefs();
@@ -325,6 +351,7 @@ export function createSubs(ui) {
           ${s.cancelled ? '' : `<div><dt>${s.trialLive ? 'نهاية التجربة' : 'التجديد القادم'}</dt><dd>${esc(greg(s.next))}<small>${esc(hij(s.next))}</small></dd></div>`}
           <div><dt>${s.last === (s.start || s.last) ? 'بداية الاشتراك' : 'آخر تجديد'}</dt><dd>${esc(greg(s.last))}<small>${esc(hij(s.last))}</small></dd></div>
           <div><dt>المدة</dt><dd>${esc(cycleText(s.every, num))}</dd></div>
+          ${s.site ? `<div><dt>الموقع</dt><dd><a class="site-link" href="${esc(siteUrl(s.site))}" target="_blank" rel="noopener" dir="ltr">${esc(siteLabel(s.site))} ↗</a></dd></div>` : ''}
           ${s.payment ? `<div><dt>طريقة الدفع</dt><dd>${esc(s.payment)}</dd></div>` : ''}
           ${s.cancelled ? '' : `<div><dt>التذكير</dt><dd>${esc(remindTxt)}</dd></div>`}
         </dl>

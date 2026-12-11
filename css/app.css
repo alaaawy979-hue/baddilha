@@ -504,6 +504,8 @@ body { padding-bottom: calc(124px + env(safe-area-inset-bottom)); }
 .tags:empty { display: none; }
 .tag { font-size: .7rem; padding: 2px 8px; border-radius: 999px; background: var(--input); color: var(--muted); }
 .tag.trial { background: color-mix(in srgb, var(--soon) 18%, transparent); color: var(--soon); font-weight: 700; }
+.tag.site { direction: ltr; unicode-bidi: isolate; }
+.site-link { color: var(--accent); text-decoration: none; font-weight: 600; }
 .tag.off { background: color-mix(in srgb, var(--overdue) 14%, transparent); color: var(--overdue); font-weight: 700; }
 
 /* ===== اختيار الخدمة ===== */

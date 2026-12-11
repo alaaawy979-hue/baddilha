@@ -147,6 +147,8 @@ export function upsert(data) {
     Object.assign(item, {
       kind: 'sub',
       service: String(data.service || '').slice(0, 40),
+      site: String(data.site || '').trim().slice(0, 120),
+      linkChecked: !!data.linkChecked || !!data.service,
       color: /^#[0-9a-f]{6}$/i.test(data.color || '') ? data.color : '',
       price: money,
       currency: /^[A-Z]{3}$/.test(data.currency || '') ? data.currency : 'SAR',
