@@ -31,7 +31,7 @@ async function rpc(name: string, args: Record<string, unknown> = {}) {
 
 type Due = {
   name: string; emoji: string | null; next: string; days: number;
-  kind?: string; price?: number | null; currency?: string | null; trial?: boolean;
+  kind?: string; price?: number | null; currency?: string | null; trial?: boolean; auto?: boolean;
 };
 
 const CUR: Record<string, string> = { SAR: 'ر.س', USD: '$', AED: 'د.إ', KWD: 'د.ك', QAR: 'ر.ق', BHD: 'د.ب', OMR: 'ر.ع', EGP: 'ج.م', EUR: '€', GBP: '£' };
@@ -55,7 +55,9 @@ function when(days: number) {
 function line(i: Due) {
   if (isSub(i)) {
     const m = money(i);
-    return i.trial ? `⏳ تجربة ${i.name} تنتهي ${when(i.days)}` : `💳 ${i.name} يتجدد ${when(i.days)}${m ? ` (${m})` : ''}`;
+    if (i.trial) return `⏳ تجربة ${i.name} تنتهي ${when(i.days)}`;
+    if (i.days < 0) return `⚠️ ${i.name} انتهى قبل ${-i.days === 1 ? 'يوم' : -i.days === 2 ? 'يومين' : -i.days <= 10 ? `${-i.days} أيام` : `${-i.days} يومًا`}`;
+    return `💳 ${i.name} ${i.auto ? 'يتجدد' : 'ينتهي'} ${when(i.days)}${m ? ` (${m})` : ''}`;
   }
   return `${i.emoji || '🔁'} ${i.name} — ${when(i.days)}`;
 }
@@ -71,6 +73,18 @@ function compose(items: Due[]) {
           body: `ألغِ الاشتراك قبلها إذا ما تبيه${m ? `، وإلا بيتجدد بـ ${m}` : ''}`,
         };
       }
+      if (i.days < 0) {
+        return {
+          title: `⚠️ اشتراك ${i.name} انتهى`,
+          body: `${line(i).replace('⚠️ ', '')} — جدّده، أو سجّل في بدّلها إنك ألغيته`,
+        };
+      }
+      if (!i.auto) {
+        return {
+          title: `⏳ اشتراك ${i.name} ينتهي ${when(i.days)}`,
+          body: `${m ? `التجديد بـ ${m} — ` : ''}جدّده قبل ما ينتهي إذا تبي تكمّل`,
+        };
+      }
       return {
         title: `💳 اشتراك ${i.name} يتجدد ${when(i.days)}`,
         body: `${m ? `المبلغ ${m} — ` : ''}إذا ما عدت تستخدمه، ألغِه قبل التجديد`,
@@ -82,10 +96,10 @@ function compose(items: Due[]) {
   }
   const subs = items.filter(isSub).length;
   const homes = items.length - subs;
-  const urgent = items.filter((i) => !isSub(i) && i.days <= 0).length;
+  const urgent = items.filter((i) => i.days < 0 || (!isSub(i) && i.days === 0)).length;
   const n = items.length;
   const title = urgent ? `🔔 عندك ${cnt(n, ['موعد', 'موعدين', 'مواعيد', 'موعدًا'])} تحتاج انتباهك`
-    : !homes ? `💳 ${cnt(n, ['اشتراك', 'اشتراكين', 'اشتراكات', 'اشتراكًا'])} ${n === 2 ? 'يتجددون' : 'تتجدد'} قريبًا`
+    : !homes ? `💳 ${cnt(n, ['اشتراك', 'اشتراكين', 'اشتراكات', 'اشتراكًا'])} ${items.some((i) => i.days < 0) ? 'تحتاج انتباهك' : 'قرب موعدها'}`
     : !subs ? `⏳ ${cnt(n, ['تغيير', 'تغييرين', 'تغييرات', 'تغييرًا'])} ${n === 2 ? 'يقتربون' : 'تقترب'}`
     : `⏳ ${cnt(n, ['موعد', 'موعدين', 'مواعيد', 'موعدًا'])} ${n === 2 ? 'يقتربون' : 'تقترب'}`;
   return { title, body: items.slice(0, 5).map(line).join('\n') + (items.length > 5 ? `\n+${items.length - 5} أخرى` : '') };

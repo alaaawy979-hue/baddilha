@@ -5,7 +5,7 @@ const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ||
   Object.values(JSON.parse(Deno.env.get('SUPABASE_SECRET_KEYS') || '{}'))[0] as string;
 
 type Item = { id: string; name: string; emoji?: string; room?: string; last?: string; next: string; remind?: number[]; notes?: string;
-  kind?: string; price?: number | null; currency?: string | null; every?: { n: number; unit: string }; trial?: boolean };
+  kind?: string; price?: number | null; currency?: string | null; every?: { n: number; unit: string }; trial?: boolean; auto?: boolean };
 const CUR: Record<string, string> = { SAR: 'ر.س', USD: '$', AED: 'د.إ', KWD: 'د.ك', QAR: 'ر.ق', BHD: 'د.ب', OMR: 'ر.ع', EGP: 'ج.م', EUR: '€', GBP: '£' };
 
 const enc = new TextEncoder();
@@ -31,11 +31,11 @@ const ymd = (s: string) => s.replace(/-/g, '');
 function summary(it: Item) {
   if (it.kind !== 'sub') return `${it.emoji || '🔁'} تغيير ${it.name}`;
   const m = it.price ? ` — ${+(+it.price).toFixed(2)} ${CUR[it.currency || 'SAR'] || it.currency || ''}` : '';
-  return it.trial ? `⏳ نهاية تجربة ${it.name}${m}` : `💳 تجديد ${it.name}${m}`;
+  return it.trial ? `⏳ نهاية تجربة ${it.name}${m}` : it.auto ? `💳 تجديد ${it.name}${m}` : `⏳ انتهاء اشتراك ${it.name}${m}`;
 }
 // الاشتراك يتكرر في التقويم مع كل تجديد
 function rrule(it: Item) {
-  if (it.kind !== 'sub' || it.trial || !it.every) return '';
+  if (it.kind !== 'sub' || it.trial || !it.auto || !it.every) return '';
   const f = ({ d: 'DAILY', w: 'WEEKLY', m: 'MONTHLY', y: 'YEARLY' } as Record<string, string>)[it.every.unit];
   return f ? `RRULE:FREQ=${f};INTERVAL=${Math.max(1, +it.every.n || 1)}` : '';
 }
