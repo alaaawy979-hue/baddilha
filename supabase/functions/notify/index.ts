@@ -37,6 +37,8 @@ type Due = {
 const CUR: Record<string, string> = { SAR: 'ر.س', USD: '$', AED: 'د.إ', KWD: 'د.ك', QAR: 'ر.ق', BHD: 'د.ب', OMR: 'ر.ع', EGP: 'ج.م', EUR: '€', GBP: '£' };
 const money = (i: Due) => (i.price ? `${+(+i.price).toFixed(2)} ${CUR[i.currency || 'SAR'] || i.currency || ''}` : '');
 const isSub = (i: Due) => i.kind === 'sub';
+// صياغة العدد: موعدين، 3 مواعيد، 11 موعدًا
+const cnt = (n: number, w: [string, string, string, string]) => n === 2 ? w[1] : n <= 10 ? `${n} ${w[2]}` : `${n} ${w[3]}`;
 
 function when(days: number) {
   if (days === 0) return 'اليوم';
@@ -81,10 +83,11 @@ function compose(items: Due[]) {
   const subs = items.filter(isSub).length;
   const homes = items.length - subs;
   const urgent = items.filter((i) => !isSub(i) && i.days <= 0).length;
-  const title = urgent ? `🔔 عندك ${items.length} مواعيد تحتاج انتباهك`
-    : !homes ? `💳 ${items.length} اشتراكات تتجدد قريبًا`
-    : !subs ? `⏳ ${items.length} تغييرات تقترب`
-    : `⏳ ${items.length} مواعيد تقترب`;
+  const n = items.length;
+  const title = urgent ? `🔔 عندك ${cnt(n, ['موعد', 'موعدين', 'مواعيد', 'موعدًا'])} تحتاج انتباهك`
+    : !homes ? `💳 ${cnt(n, ['اشتراك', 'اشتراكين', 'اشتراكات', 'اشتراكًا'])} ${n === 2 ? 'يتجددون' : 'تتجدد'} قريبًا`
+    : !subs ? `⏳ ${cnt(n, ['تغيير', 'تغييرين', 'تغييرات', 'تغييرًا'])} ${n === 2 ? 'يقتربون' : 'تقترب'}`
+    : `⏳ ${cnt(n, ['موعد', 'موعدين', 'مواعيد', 'موعدًا'])} ${n === 2 ? 'يقتربون' : 'تقترب'}`;
   return { title, body: items.slice(0, 5).map(line).join('\n') + (items.length > 5 ? `\n+${items.length - 5} أخرى` : '') };
 }
 
