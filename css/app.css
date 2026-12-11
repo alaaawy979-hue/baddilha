@@ -474,20 +474,21 @@ body { padding-bottom: calc(124px + env(safe-area-inset-bottom)); }
 .next-renew b { display: block; font-size: .95rem; }
 .next-renew small { display: block; color: var(--muted); font-size: .8rem; }
 .next-renew .price { font-weight: 700; white-space: nowrap; }
-.sub-filters { margin: 16px 0 12px; }
+.sub-filters { margin: 4px 0 12px; }
 .chip small { opacity: .7; font-weight: 500; margin-inline-start: 2px; }
 
 /* ===== بطاقة الاشتراك ===== */
 .scard {
   --u: var(--ok); position: relative; width: 100%; text-align: start;
-  display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 12px;
-  padding: 14px; border-radius: var(--radius); border: 1px solid var(--line); background: var(--card); box-shadow: var(--shadow);
+  display: block;
+  padding: 16px; border-radius: var(--radius); border: 1px solid var(--line); background: var(--card); box-shadow: var(--shadow);
   transition: transform .15s, border-color .15s, background .15s;
   animation: rise .35s ease both; animation-delay: calc(var(--i, 0) * 28ms);
 }
 .scard:hover { background: var(--card-hover); border-color: color-mix(in srgb, var(--u) 40%, var(--line)); }
 .scard:active { transform: scale(.985); }
-.scard .meta { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.scard .meta { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.scard .card-top + .facts { margin-top: 14px; }
 .scard .name { font-size: 1.03rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .scard .sub { font-size: .84rem; color: var(--muted); }
 .scard .when { text-align: center; min-width: 56px; }
@@ -504,7 +505,7 @@ body { padding-bottom: calc(124px + env(safe-area-inset-bottom)); }
 .tags:empty { display: none; }
 .tag { font-size: .7rem; padding: 2px 8px; border-radius: 999px; background: var(--input); color: var(--muted); }
 .tag.trial { background: color-mix(in srgb, var(--soon) 18%, transparent); color: var(--soon); font-weight: 700; }
-.tag.site { direction: ltr; unicode-bidi: isolate; }
+.tag.site { direction: ltr; unicode-bidi: isolate; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .site-link { color: var(--accent); text-decoration: none; font-weight: 600; }
 .tag.off { background: color-mix(in srgb, var(--overdue) 14%, transparent); color: var(--overdue); font-weight: 700; }
 

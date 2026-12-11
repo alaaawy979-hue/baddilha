@@ -72,15 +72,6 @@ export function createSubs(ui) {
     const root = $('#subsView');
     const all = S.list('sub').map(decorate);
     const active = all.filter((s) => !s.cancelled);
-    const tot = totals(active);
-    const curs = Object.keys(tot).sort((a, b) => tot[b].count - tot[a].count);
-    const main = curs[0] || 'SAR';
-    const next = active.find((s) => s.days >= 0);
-
-    // توزيع المصروف الشهري على الاشتراكات (بالعملة الرئيسية)
-    const parts = active.filter((s) => (s.currency || 'SAR') === main && s.monthly > 0).sort((a, b) => b.monthly - a.monthly);
-    const sum = parts.reduce((a, s) => a + s.monthly, 0) || 1;
-    const color = (s) => brandById(s.service)?.color || s.color || '#64748B';
 
     const counts = {
       all: all.length,
@@ -106,33 +97,26 @@ export function createSubs(ui) {
     }
 
     setHTML(root, `
-      <section class="sub-hero">
-        <div class="kicker">مصروف اشتراكاتك</div>
-        <div class="sub-total"><b>${esc(m(tot[main]?.month || 0, main).replace(' ' + curLabel(main), ''))}</b><span>${esc(curLabel(main))} / شهريًا</span></div>
-        <div class="sub-sub">
-          <span>${esc(m(tot[main]?.year || 0, main))} سنويًا</span>
-          <span>${num(active.length)} ${active.length === 1 ? 'اشتراك نشط' : active.length === 2 ? 'اشتراكين نشطين' : active.length <= 10 ? 'اشتراكات نشطة' : 'اشتراكًا نشطًا'}</span>
-          ${curs.slice(1).map((c) => `<span>+ ${esc(m(tot[c].month, c))} شهريًا</span>`).join('')}
-        </div>
-        ${parts.length ? `<div class="split" role="img" aria-label="توزيع المصروف">${parts.map((s) =>
-          `<i style="flex:${(s.monthly / sum).toFixed(4)};background:${color(s)}" title="${esc(s.name)}"></i>`).join('')}</div>
-        <div class="legend">${parts.slice(0, 4).map((s) =>
-          `<span><i style="background:${color(s)}"></i><bdi>${esc(s.name)}</bdi> <b>${num(Math.round((s.monthly / sum) * 100))}٪</b></span>`).join('')}${parts.length > 4 ? `<span class="muted">+${num(parts.length - 4)}</span>` : ''}</div>` : ''}
-        ${next ? `<button class="next-renew" data-sub="${next.id}">${logo(next, 'sm')}<span class="grow"><b>${next.trialLive ? 'تنتهي تجربة' : 'التجديد الجاي'}: ${esc(next.name)}</b><small>${esc(whenText(next))} · ${esc(greg(next.next, 'short'))}</small></span><span class="price">${next.price ? esc(m(next.price, next.currency)) : ''}</span></button>` : ''}
-      </section>
       <div class="chips scroll sub-filters">${[['all', 'الكل'], ['week', 'يتجدد خلال أسبوع'], ['trial', 'تجارب مجانية'], ['off', 'الملغية']]
         .filter(([f]) => f === 'all' || counts[f]).map(([f, l]) =>
           `<button class="chip" data-sub-f="${f}" aria-pressed="${view.f === f}">${l} <small>${num(counts[f])}</small></button>`).join('')}</div>
       <div class="grid sub-grid">${shown.map((s, k) => `
         <button class="scard u-${s.u}" data-sub="${s.id}" style="--i:${Math.min(k, 12)}">
-          ${logo(s)}
-          <span class="meta">
-            <b class="name">${esc(s.name)}</b>
-            <span class="sub">${s.price ? `${esc(m(s.price, s.currency))} · ` : ''}${esc(cycleText(s.every, num))}</span>
-            <span class="tags">${s.trialLive ? '<span class="tag trial">تجربة مجانية</span>' : ''}${s.cancelled ? '<span class="tag off">ملغي</span>' : ''}${s.site ? `<span class="tag site">🌐 ${esc(siteLabel(s.site))}</span>` : ''}${s.payment ? `<span class="tag">${esc(s.payment)}</span>` : ''}</span>
-          </span>
-          ${s.cancelled ? '' : `<span class="when"><b>${s.days <= 0 ? '!' : num(s.days)}</b><small>${s.days <= 0 ? 'اليوم' : unitLabel(s.days)}</small></span>`}
-          ${s.cancelled ? '' : `<span class="renew">${s.trialLive ? 'تنتهي التجربة' : 'يتجدد'} ${esc(greg(s.next, 'short'))}<em>${esc(whenText(s))}</em></span>`}
+          <div class="card-top">
+            ${logo(s)}
+            <span class="meta">
+              <b class="name">${esc(s.name)}</b>
+              ${s.price ? `<span class="sub">${esc(m(s.price, s.currency))}</span>` : ''}
+              <span class="tags">${s.trialLive ? '<span class="tag trial">تجربة مجانية</span>' : ''}${s.cancelled ? '<span class="tag off">ملغي</span>' : ''}${s.site ? `<span class="tag site">🌐 ${esc(siteLabel(s.site).split('/')[0])}</span>` : ''}</span>
+            </span>
+            ${s.cancelled ? '' : `<span class="days"><b>${s.days <= 0 ? '!' : num(s.days)}</b><small>${s.days <= 0 ? 'اليوم' : unitLabel(s.days)}</small></span>`}
+          </div>
+          ${s.cancelled ? '' : `<div class="bar"><i style="width:${Math.round(D.progress(s.last, s.next) * 100)}%"></i></div>`}
+          <div class="facts">
+            <div><span>تاريخ الاشتراك</span><b>${esc(greg(s.start || s.last, 'short'))}</b></div>
+            <div><span>المدة</span><b>${esc(cycleText(s.every, num))}</b></div>
+            <div><span>${s.trialLive ? 'نهاية التجربة' : 'موعد التجديد'}</span>${s.cancelled ? '<b>ملغي</b>' : `<b>${esc(greg(s.next, 'short'))}</b><em>${esc(whenText(s))}</em>`}</div>
+          </div>
         </button>`).join('')}</div>`);
   }
 
