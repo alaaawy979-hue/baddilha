@@ -47,6 +47,7 @@
 
   <main id="main">
     <div id="banner"></div>
+    <div id="homeView">
     <section id="hero" aria-live="polite"></section>
     <section id="stats" class="stats" role="tablist" aria-label="تصفية"></section>
     <div class="toolbar">
@@ -58,9 +59,15 @@
     </div>
     <section id="list" class="grid"></section>
     <section id="empty" hidden></section>
+    </div>
+    <div id="subsView" hidden></div>
   </main>
 
-  <button id="fab" class="fab" aria-label="إضافة"><span></span><b>إضافة</b></button>
+  <nav class="tabbar" aria-label="الأقسام">
+    <button class="tab" data-tab="home" aria-pressed="true"><span class="ti" data-icon="home"></span><b>البيت</b></button>
+    <button id="fab" class="fab" aria-label="إضافة"><span></span></button>
+    <button class="tab" data-tab="subs" aria-pressed="false"><span class="ti" data-icon="card"></span><b>اشتراكاتي</b></button>
+  </nav>
 
   <div id="sheet" class="sheet-wrap" hidden>
     <div class="sheet-backdrop" data-close></div>

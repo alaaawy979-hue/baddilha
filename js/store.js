@@ -55,16 +55,20 @@ function sane(i) {
   return fixed;
 }
 
-export function list() {
+export const isSub = (i) => i?.kind === 'sub';
+
+// kind: 'home' (أغراض البيت) أو 'sub' (الاشتراكات) أو بدون (الكل)
+export function list(kind) {
   return [...items.values()]
     .map(sane).filter(Boolean)
+    .filter((i) => !kind || (kind === 'sub') === isSub(i))
     .sort((a, b) => (a.next < b.next ? -1 : a.next > b.next ? 1 : a.name.localeCompare(b.name, 'ar')));
 }
 
 // الأماكن للتصفية: السطر الأول من خانة المكان فقط، وإذا كان قصيرًا
 export const roomKey = (room) => String(room || '').split(/\r?\n/)[0].trim();
 export function rooms() {
-  return [...new Set(list().map((i) => roomKey(i.room)).filter((r) => r && r.length <= 24))];
+  return [...new Set(list('home').map((i) => roomKey(i.room)).filter((r) => r && r.length <= 24))];
 }
 
 // ===== الكتابة =====
@@ -82,7 +86,43 @@ function commit(item) {
 }
 
 export function computeNext(item) {
+  if (isSub(item)) return subDates(item).next;
   return item.nextManual && item.next ? item.next : D.addInterval(item.last, item.every);
+}
+
+// ===== الاشتراكات: تتجدد لحالها =====
+// كل تجديد يُحسب من تاريخ البداية (مو من التجديد اللي قبله) عشان ما ينزاح آخر الشهر: 31 يناير ← 28 فبراير ← 31 مارس
+export function subDates(it, ref = D.today()) {
+  if (it.trial && D.parse(it.trialEnd) && it.trialEnd >= ref) return { last: it.start || it.last, next: it.trialEnd };
+  const anchor = it.trial && D.parse(it.trialEnd) ? it.trialEnd : (it.start || it.last);
+  const step = (k) => D.addInterval(anchor, { n: it.every.n * k, unit: it.every.unit });
+  // بداية مستقبلية = أول دفعة في يومها. بداية اليوم = دفعت اليوم، فالتجديد بعد مدة كاملة
+  if (anchor > ref) return { last: anchor, next: anchor };
+  let k = 1;
+  // قفزة تقريبية ثم ضبط دقيق — بدون حلقات طويلة حتى لو الاشتراك قديم جدًا
+  const days = { d: 1, w: 7, m: 30.4375, y: 365.25 }[it.every.unit] * it.every.n;
+  k = Math.max(1, Math.floor(D.diffDays(anchor, ref) / days));
+  while (k > 1 && step(k - 1) >= ref) k--;
+  while (step(k) < ref) k++;
+  return { last: k > 1 ? step(k - 1) : anchor, next: step(k) };
+}
+
+// يمشي الاشتراكات للأمام إذا فات موعد تجديدها (يُستدعى عند فتح التطبيق وكل يوم جديد)
+export function rollSubs() {
+  let n = 0;
+  for (const raw of items.values()) {
+    const it = sane(raw);
+    if (!it || !isSub(it) || it.cancelled) continue;
+    const trialOver = it.trial && D.parse(it.trialEnd) && it.trialEnd < D.today();
+    const base = trialOver ? { ...it, trial: false, start: it.trialEnd } : it;
+    const d = subDates(base);
+    if (!trialOver && d.next === it.next && d.last === it.last) continue;
+    items.set(it.id, { ...raw, ...(trialOver ? { trial: false, start: it.trialEnd } : {}), last: d.last, next: d.next, updated: stamp(raw) });
+    meta.dirty[it.id] = items.get(it.id).updated;
+    n++;
+  }
+  if (n) { saveAll(); emit('items'); scheduleSync(); }
+  return n;
 }
 
 export function upsert(data) {
@@ -102,7 +142,29 @@ export function upsert(data) {
     created: prev?.created || Date.now(),
     deleted: false,
   };
-  item.next = computeNext(item);
+  if (data.kind === 'sub') {
+    const money = Math.round(Math.max(0, Math.min(1e7, +String(data.price ?? '').replace(',', '.') || 0)) * 100) / 100;
+    Object.assign(item, {
+      kind: 'sub',
+      service: String(data.service || '').slice(0, 40),
+      color: /^#[0-9a-f]{6}$/i.test(data.color || '') ? data.color : '',
+      price: money,
+      currency: /^[A-Z]{3}$/.test(data.currency || '') ? data.currency : 'SAR',
+      start: D.parse(data.start) ? data.start : item.last,
+      trial: !!data.trial && !!D.parse(data.trialEnd),
+      trialEnd: D.parse(data.trialEnd) ? data.trialEnd : '',
+      cancelled: !!data.cancelled,
+      archived: !!data.cancelled, // الملغي ما يوصله تنبيه ولا يدخل التقويم
+      payment: String(data.payment || '').trim().slice(0, 60),
+      cancelledOn: data.cancelled ? (data.cancelledOn || prev?.cancelledOn || D.today()) : '',
+    });
+    const d = subDates(item);
+    item.last = d.last;
+    item.next = d.next;
+    item.nextManual = false;
+  } else {
+    item.next = computeNext(item);
+  }
   item.updated = stamp(prev);
   return commit(item);
 }

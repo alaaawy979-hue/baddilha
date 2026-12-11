@@ -4,6 +4,7 @@ import { CONFIG, VERSION } from './config.js';
 import { cloudReady } from './cloud.js';
 import { EMOJIS, REMIND_OPTIONS } from './templates.js';
 import * as P from './push.js';
+import { createSubs } from './subs.js';
 
 // ===== أيقونات =====
 const I = (d, extra = '') => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" ${extra}>${d}</svg>`;
@@ -23,6 +24,8 @@ const ICON = {
   down: I('<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5M12 15V3"/>'),
   up: I('<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m17 8-5-5-5 5M12 3v12"/>'),
   clock: I('<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>'),
+  home: I('<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M10 21v-6h4v6"/>'),
+  card: I('<rect x="2" y="5" width="20" height="14" rx="3"/><path d="M2 10h20M6 15h4"/>'),
 };
 
 // ===== أدوات =====
@@ -73,7 +76,8 @@ function download(name, text, type) {
   setTimeout(() => URL.revokeObjectURL(url), 4000);
 }
 
-const view = { filter: 'all', room: '', q: '' };
+const view = { filter: 'all', room: '', q: '', tab: (() => { try { return location.hash === '#subs' || localStorage.getItem('bd.tab') === 'subs' ? 'subs' : 'home'; } catch { return 'home'; } })() };
+let subsUI = null;
 // التنبيهات والمزامنة تحتاج السحابة — بدونها لا نَعِد بها في النصوص
 const PUSH = cloudReady() && !!CONFIG.vapidPublicKey;
 
@@ -94,7 +98,7 @@ function render() {
   const today = D.today();
   $('#todayLabel').textContent = `${greg(today)} · ${hij(today)}`;
 
-  const all = S.list().map(decorate);
+  const all = S.list('home').map(decorate);
   const rooms = S.rooms();
   if (view.room && !rooms.includes(view.room)) view.room = '';
   const counts = {
@@ -162,8 +166,30 @@ function render() {
   } else {
     empty.hidden = true;
   }
-  renderBanner(all.length);
+  renderBanner(S.list().length);
+  renderTabs();
 }
+
+// ===== الأقسام: البيت / اشتراكاتي =====
+function renderTabs() {
+  const subs = view.tab === 'subs';
+  $('#homeView').hidden = subs;
+  $('#subsView').hidden = !subs;
+  $$('.tabbar .tab').forEach((t) => t.setAttribute('aria-pressed', t.dataset.tab === view.tab));
+  $('#fab').setAttribute('aria-label', subs ? 'إضافة اشتراك' : 'إضافة شي جديد');
+  if (subs) subsUI?.render();
+}
+
+function setTab(tab) {
+  if (view.tab === tab) { scrollTo({ top: 0, behavior: 'smooth' }); return; }
+  view.tab = tab;
+  try { localStorage.setItem('bd.tab', tab); } catch {}
+  buzz();
+  renderTabs();
+  scrollTo({ top: 0 });
+}
+
+const addNew = () => (view.tab === 'subs' ? subsUI.openPicker() : openEditor());
 
 function renderHero(all) {
   const hero = $('#hero');
@@ -739,7 +765,8 @@ function bind() {
     if (t.matches('[data-room]')) { view.room = t.dataset.room; return render(); }
   });
 
-  $('#fab').onclick = () => openEditor();
+  $('#fab').onclick = addNew;
+  $$('.tabbar .tab').forEach((t) => { const ti = t.querySelector('.ti'); ti.innerHTML = ICON[ti.dataset.icon]; t.onclick = () => setTab(t.dataset.tab); });
   $('#settingsBtn').onclick = () => openSettings();
   // النقطة: تزامن الآن وتعرض الحالة (الإعدادات لها زر الترس)
   $('#syncBtn').onclick = async () => {
@@ -757,7 +784,9 @@ function bind() {
     if (e.key === 'Escape' && !$('#sheet').hidden) return closeSheet();
     if (e.target.matches('input, textarea, select') || !$('#sheet').hidden || e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.key === '/') { e.preventDefault(); $('#search').focus(); }
-    if (e.key === 'n' || e.key === 'N' || e.key === 'ى') { e.preventDefault(); openEditor(); }
+    if (e.key === 'n' || e.key === 'N' || e.key === 'ى') { e.preventDefault(); addNew(); }
+    if (e.key === '1') setTab('home');
+    if (e.key === '2') setTab('subs');
   });
 
   // سحب النافذة للأسفل لإغلاقها (الجوال)
@@ -778,14 +807,14 @@ function bind() {
   });
 
   // عند الرجوع للتطبيق: حدّث كل شي
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) { S.wake(); render(); } });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { S.rollSubs(); S.wake(); render(); } });
   addEventListener('online', () => S.wake());
   addEventListener('focus', () => S.scheduleSync(100));
   setInterval(() => { if (!document.hidden) S.scheduleSync(0); }, 90000);
 
   // تغيّر اليوم عند منتصف الليل
   let day = D.today();
-  setInterval(() => { if (D.today() !== day) { day = D.today(); render(); } }, 30000);
+  setInterval(() => { if (D.today() !== day) { day = D.today(); S.rollSubs(); render(); } }, 30000);
 
   // زر التثبيت (الكمبيوتر وأندرويد)
   $('#installBtn').hidden = P.isStandalone();
@@ -830,8 +859,11 @@ function start() {
       setTimeout(() => toast(`✨ تم تحديث بدّلها إلى ${VERSION}`), 600);
     }
   } catch {}
+  subsUI = createSubs({ $, $$, esc, num, toast, openSheet, closeSheet, head, ICON, greg, hij, rel, buzz, download, setHTML, unitLabel, afterAdd: maybeAskPush });
   bind();
+  S.rollSubs();
   S.subscribe((what) => { if (what === 'status') renderStatus(); else render(); });
+  if (location.hash === '#subs') history.replaceState(null, '', location.pathname);
   render();
   renderStatus();
   registerSW();

@@ -18,6 +18,7 @@
     { "src": "icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
   ],
   "shortcuts": [
-    { "name": "إضافة شي جديد", "short_name": "إضافة", "url": "./#add", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }] }
+    { "name": "إضافة شي جديد", "short_name": "إضافة", "url": "./#add", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }] },
+    { "name": "اشتراكاتي", "short_name": "اشتراكاتي", "url": "./#subs", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }] }
   ]
 }
