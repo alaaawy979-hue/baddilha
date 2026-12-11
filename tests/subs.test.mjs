@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { subDates } from '../js/store.js';
 import { monthlyOf } from '../js/money.js';
 
-const sub = (start, n, unit, extra = {}) => ({ kind: 'sub', start, last: start, every: { n, unit }, ...extra });
+const sub = (start, n, unit, extra = {}) => ({ kind: 'sub', start, last: start, every: { n, unit }, autoRenew: true, ...extra });
 
 test('monthly renewal rolls to the next date on or after today', () => {
   assert.deepEqual(subDates(sub('2026-01-15', 1, 'm'), '2026-12-11'), { last: '2026-11-15', next: '2026-12-15' });
@@ -39,6 +39,16 @@ test('future start and free trial', () => {
 test('subscribed today renews after a full cycle', () => {
   assert.deepEqual(subDates(sub('2026-12-11', 1, 'm'), '2026-12-11'), { last: '2026-12-11', next: '2027-01-11' });
   assert.deepEqual(subDates(sub('2026-12-11', 1, 'y'), '2026-12-11'), { last: '2026-12-11', next: '2027-12-11' });
+});
+
+test('fixed-term subscription ends and stays ended until renewed', () => {
+  const adobe = sub('2026-05-29', 6, 'm', { autoRenew: false });
+  assert.deepEqual(subDates(adobe, '2026-12-11'), { last: '2026-05-29', next: '2026-11-29' });
+  assert.deepEqual(subDates(adobe, '2026-08-01'), { last: '2026-05-29', next: '2026-11-29' });
+  assert.equal(subDates(sub('2026-01-31', 1, 'm', { autoRenew: false }), '2026-12-11').next, '2026-02-28');
+  const tr = sub('2026-12-01', 1, 'm', { autoRenew: false, trial: true, trialEnd: '2026-12-15' });
+  assert.equal(subDates(tr, '2026-12-11').next, '2026-12-15');
+  assert.equal(subDates(tr, '2026-12-20').next, '2027-01-15');
 });
 
 test('monthly cost of any cycle', () => {

@@ -51,11 +51,13 @@ export function createSubs(ui) {
 
   function decorate(it) {
     const days = D.diffDays(D.today(), it.next);
-    const u = it.cancelled ? 'off' : days <= 0 ? 'today' : days <= 3 ? 'soon' : days <= 7 ? 'near' : 'ok';
-    return { ...it, days, u, monthly: monthlyOf(it), trialLive: it.trial && it.trialEnd >= D.today() };
+    const u = it.cancelled ? 'off' : days < 0 ? 'overdue' : days === 0 ? 'today' : days <= 3 ? 'soon' : days <= 7 ? 'near' : 'ok';
+    return { ...it, days, u, monthly: monthlyOf(it), trialLive: it.trial && it.trialEnd >= D.today(), ended: !it.cancelled && days < 0 };
   }
 
-  const whenText = (it) => it.days <= 0 ? 'اليوم' : rel(it.next);
+  const whenText = (it) => it.days < 0 ? `انتهى قبل ${D.durationText(D.breakdown(it.next, D.today()), num)}` : it.days === 0 ? 'اليوم' : rel(it.next);
+  // التسمية حسب نوع الاشتراك: تجربة / يتجدد تلقائيًا / لمدة محددة
+  const dueLabel = (s) => s.trialLive ? 'نهاية التجربة' : s.ended ? 'انتهى في' : s.autoRenew ? 'موعد التجديد' : 'موعد الانتهاء';
 
   // ===== الصفحة =====
   // اشتراك مكتوب يدويًا واسمه يطابق خدمة معروفة: نعطيه شعارها وموقعها مرة وحدة
@@ -75,12 +77,13 @@ export function createSubs(ui) {
 
     const counts = {
       all: all.length,
+      ended: active.filter((s) => s.ended).length,
       week: active.filter((s) => s.days >= 0 && s.days <= 7).length,
       trial: active.filter((s) => s.trialLive).length,
       off: all.filter((s) => s.cancelled).length,
     };
     if (view.f !== 'all' && !counts[view.f]) view.f = 'all';
-    const shown = all.filter((s) => view.f === 'all' ? true : view.f === 'week' ? !s.cancelled && s.days >= 0 && s.days <= 7
+    const shown = all.filter((s) => view.f === 'all' ? true : view.f === 'ended' ? s.ended : view.f === 'week' ? !s.cancelled && s.days >= 0 && s.days <= 7
       : view.f === 'trial' ? s.trialLive : s.cancelled)
       .sort((a, b) => (a.cancelled - b.cancelled) || (a.next < b.next ? -1 : a.next > b.next ? 1 : 0));
 
@@ -97,7 +100,7 @@ export function createSubs(ui) {
     }
 
     setHTML(root, `
-      <div class="chips scroll sub-filters">${[['all', 'الكل'], ['week', 'يتجدد خلال أسبوع'], ['trial', 'تجارب مجانية'], ['off', 'الملغية']]
+      <div class="chips scroll sub-filters">${[['all', 'الكل'], ['ended', 'منتهية'], ['week', 'خلال أسبوع'], ['trial', 'تجارب مجانية'], ['off', 'الملغية']]
         .filter(([f]) => f === 'all' || counts[f]).map(([f, l]) =>
           `<button class="chip" data-sub-f="${f}" aria-pressed="${view.f === f}">${l} <small>${num(counts[f])}</small></button>`).join('')}</div>
       <div class="grid sub-grid">${shown.map((s, k) => `
@@ -107,15 +110,16 @@ export function createSubs(ui) {
             <span class="meta">
               <b class="name">${esc(s.name)}</b>
               ${s.price ? `<span class="sub">${esc(m(s.price, s.currency))}</span>` : ''}
-              <span class="tags">${s.trialLive ? '<span class="tag trial">تجربة مجانية</span>' : ''}${s.cancelled ? '<span class="tag off">ملغي</span>' : ''}${s.site ? `<span class="tag site">🌐 ${esc(siteLabel(s.site).split('/')[0])}</span>` : ''}</span>
+              <span class="tags">${s.trialLive ? '<span class="tag trial">تجربة مجانية</span>' : ''}${s.autoRenew && !s.cancelled ? '<span class="tag">🔁 تلقائي</span>' : ''}${s.cancelled ? '<span class="tag off">ملغي</span>' : ''}${s.site ? `<span class="tag site">🌐 ${esc(siteLabel(s.site).split('/')[0])}</span>` : ''}</span>
             </span>
-            ${s.cancelled ? '' : `<span class="days"><b>${s.days <= 0 ? '!' : num(s.days)}</b><small>${s.days <= 0 ? 'اليوم' : unitLabel(s.days)}</small></span>`}
+            ${s.cancelled ? '' : s.ended ? `<span class="days"><b class="ended-word">انتهى</b><small>قبل ${num(-s.days)} ${-s.days === 1 ? 'يوم' : -s.days === 2 ? 'يومين' : -s.days <= 10 ? 'أيام' : 'يومًا'}</small></span>`
+              : `<span class="days"><b>${s.days === 0 ? '!' : num(s.days)}</b><small>${s.days === 0 ? 'اليوم' : unitLabel(s.days)}</small></span>`}
           </div>
-          ${s.cancelled ? '' : `<div class="bar"><i style="width:${Math.round(D.progress(s.last, s.next) * 100)}%"></i></div>`}
+          ${s.cancelled ? '' : `<div class="bar"><i style="width:${s.ended ? 100 : Math.round(D.progress(s.last, s.next) * 100)}%"></i></div>`}
           <div class="facts">
             <div><span>تاريخ الاشتراك</span><b>${esc(greg(s.start || s.last, 'short'))}</b></div>
             <div><span>المدة</span><b>${esc(cycleText(s.every, num))}</b></div>
-            <div><span>${s.trialLive ? 'نهاية التجربة' : 'موعد التجديد'}</span>${s.cancelled ? '<b>ملغي</b>' : `<b>${esc(greg(s.next, 'short'))}</b><em>${esc(whenText(s))}</em>`}</div>
+            <div><span>${dueLabel(s)}</span>${s.cancelled ? '<b>ملغي</b>' : `<b>${esc(greg(s.next, 'short'))}</b><em>${esc(whenText(s))}</em>`}</div>
           </div>
         </button>`).join('')}</div>`);
   }
@@ -163,7 +167,7 @@ export function createSubs(ui) {
       start: src.start || src.last || D.today(), trial: !!src.trial, trialEnd: src.trialEnd || D.addDays(D.today(), 7),
       remind: [...(src.remind || SUB_REMIND)], payment: src.payment || '', notes: src.notes || '', cancelled: !!src.cancelled,
       site: src.site ?? (brandById(src.service)?.site || ''),
-      cancelledOn: src.cancelledOn || '',
+      cancelledOn: src.cancelledOn || '', autoRenew: !!src.autoRenew, history: src.history,
     };
     let custom = !CYCLES.some((c) => !c.custom && same(c, st.every));
     const brand = () => brandById(st.service);
@@ -203,6 +207,7 @@ export function createSubs(ui) {
           <input class="input" id="s-start" type="date" required value="${st.start}">
           <div class="hint" id="s-start-h"></div>
         </div>
+        <label class="toggle" style="margin-bottom:10px"><input type="checkbox" id="s-auto" ${st.autoRenew ? 'checked' : ''}><span class="knob"></span><span><b>يتجدد تلقائيًا</b><small>شغّله إذا الخدمة تخصم من بطاقتك لحالها كل مدة. إذا مطفأ: ينتهي في موعده وتجدّده أنت</small></span></label>
         <label class="toggle"><input type="checkbox" id="s-trial" ${st.trial ? 'checked' : ''}><span class="knob"></span><span><b>تجربة مجانية</b><small>نذكّرك قبل ما تنتهي عشان تلغيه إذا ما تبيه</small></span></label>
         <div class="field" id="s-trial-row" ${st.trial ? '' : 'hidden'} style="margin-top:10px">
           <label class="label" for="s-trial-end">تنتهي التجربة في</label>
@@ -237,6 +242,7 @@ export function createSubs(ui) {
         st.currency = f('s-cur').value;
         st.start = f('s-start').value;
         st.trial = f('s-trial').checked;
+        st.autoRenew = f('s-auto').checked;
         st.trialEnd = f('s-trial-end').value;
         if (custom) st.every = { n: Math.max(1, +f('s-n').value || 1), unit: f('s-unit').value };
       };
@@ -258,10 +264,10 @@ export function createSubs(ui) {
         box.innerHTML = `
           <div class="big">${st.trial ? '⏳' : '🔄'}</div>
           <div>
-            <div class="t1">${st.trial ? 'تنتهي التجربة المجانية' : 'التجديد القادم'}</div>
+            <div class="t1">${st.trial ? 'تنتهي التجربة المجانية' : days < 0 ? 'انتهى في' : st.autoRenew ? 'التجديد القادم' : 'ينتهي الاشتراك في'}</div>
             <div class="t2">${esc(greg(d.next))}</div>
             <div class="t3">${esc(hij(d.next))}</div>
-            <div class="t4">${esc(days <= 0 ? 'اليوم' : rel(d.next))}${price ? ` · ${esc(m(price, st.currency))}` : ''}${price && !st.trial ? ` <span class="muted">(${esc(m(monthlyOf({ price, every: st.every }) * 12, st.currency))} بالسنة)</span>` : ''}</div>
+            <div class="t4">${esc(days < 0 ? `انتهى قبل ${D.durationText(D.breakdown(d.next, D.today()), num)}` : days === 0 ? 'اليوم' : rel(d.next))}${price ? ` · ${esc(m(price, st.currency))}` : ''}${price && !st.trial ? ` <span class="muted">(${esc(m(monthlyOf({ price, every: st.every }) * 12, st.currency))} بالسنة)</span>` : ''}</div>
           </div>`;
       };
 
@@ -325,29 +331,51 @@ export function createSubs(ui) {
         <div class="sub-detail-head">${logo(s, 'xl')}<div><h2>${esc(s.name)}</h2>
           <div class="muted">${s.price ? `${esc(m(s.price, s.currency))} · ` : ''}${esc(cycleText(s.every, num))}</div></div></div>
         ${s.cancelled ? `<div class="banner" style="margin-bottom:14px"><span style="font-size:1.3rem">🚫</span><div class="grow"><b>ألغيت هذا الاشتراك${s.cancelledOn ? ` في ${esc(greg(s.cancelledOn, 'short'))}` : ''}</b><br>ما راح نذكّرك فيه${s.monthly ? `، وتوفّر ${esc(m(s.monthly * 12, s.currency))} بالسنة 👏` : ''}.</div></div>` : `
-        <div class="countdown">
-          <div><b>${s.days <= 0 ? 'اليوم' : num(s.days)}</b><span>${s.days <= 0 ? (s.trialLive ? 'تنتهي التجربة' : 'يتجدد') : (s.trialLive ? 'لنهاية التجربة' : 'للتجديد')}</span></div>
-          <div><b>${s.monthly ? esc(m(s.monthly, s.currency)) : '—'}</b><span>بالشهر</span></div>
-          <div><b>${s.monthly ? esc(m(s.monthly * 12, s.currency)) : '—'}</b><span>بالسنة</span></div>
+        ${s.ended ? `<div class="banner ended-banner"><span style="font-size:1.3rem">⚠️</span><div class="grow"><b>الاشتراك انتهى في ${esc(greg(s.next, 'short'))}</b><br>${esc(whenText(s))} — جدّدته؟ ولا ألغيته؟</div></div>` : ''}
+        <div class="countdown ${s.monthly ? '' : 'one'}">
+          <div><b>${s.ended ? num(-s.days) : s.days === 0 ? 'اليوم' : num(s.days)}</b><span>${s.ended ? 'يوم من الانتهاء' : s.days === 0 ? (s.trialLive ? 'تنتهي التجربة' : s.autoRenew ? 'يتجدد' : 'ينتهي') : (s.trialLive ? 'لنهاية التجربة' : s.autoRenew ? 'للتجديد' : 'للانتهاء')}</span></div>
+          ${s.monthly ? `<div><b>${esc(m(s.monthly, s.currency))}</b><span>بالشهر</span></div>
+          <div><b>${esc(m(s.monthly * 12, s.currency))}</b><span>بالسنة</span></div>` : ''}
         </div>
-        <div class="big-rel">${s.trialLive ? `⏳ التجربة المجانية تنتهي ${esc(whenText(s))} — ألغِه قبلها إذا ما تبيه` : `يتجدد ${esc(whenText(s))}`}</div>`}
+        ${s.ended ? '' : `<div class="big-rel">${s.trialLive ? `⏳ التجربة المجانية تنتهي ${esc(whenText(s))} — ألغِه قبلها إذا ما تبيه` : s.autoRenew ? `يتجدد تلقائيًا ${esc(whenText(s))}` : `ينتهي ${esc(whenText(s))}`}</div>`}`}
         <dl class="info">
-          ${s.cancelled ? '' : `<div><dt>${s.trialLive ? 'نهاية التجربة' : 'التجديد القادم'}</dt><dd>${esc(greg(s.next))}<small>${esc(hij(s.next))}</small></dd></div>`}
-          <div><dt>${s.last === (s.start || s.last) ? 'بداية الاشتراك' : 'آخر تجديد'}</dt><dd>${esc(greg(s.last))}<small>${esc(hij(s.last))}</small></dd></div>
-          <div><dt>المدة</dt><dd>${esc(cycleText(s.every, num))}</dd></div>
+          ${s.cancelled ? '' : `<div><dt>${dueLabel(s)}</dt><dd>${esc(greg(s.next))}<small>${esc(hij(s.next))}</small></dd></div>`}
+          <div><dt>${(s.history || []).length ? 'آخر تجديد' : 'تاريخ الاشتراك'}</dt><dd>${esc(greg(s.last))}<small>${esc(hij(s.last))}</small></dd></div>
+          <div><dt>المدة</dt><dd>${esc(cycleText(s.every, num))}${s.autoRenew ? '<small>يتجدد تلقائيًا</small>' : ''}</dd></div>
           ${s.site ? `<div><dt>الموقع</dt><dd><a class="site-link" href="${esc(siteUrl(s.site))}" target="_blank" rel="noopener" dir="ltr">${esc(siteLabel(s.site))} ↗</a></dd></div>` : ''}
           ${s.payment ? `<div><dt>طريقة الدفع</dt><dd>${esc(s.payment)}</dd></div>` : ''}
           ${s.cancelled ? '' : `<div><dt>التذكير</dt><dd>${esc(remindTxt)}</dd></div>`}
         </dl>
         ${s.notes ? `<div class="notes">${esc(s.notes)}</div>` : ''}
         <div class="actions">
-          <button class="btn primary" id="sd-edit">${ICON.edit} تعديل</button>
+          ${s.cancelled || s.autoRenew ? '' : `<button class="btn primary wide" id="sd-renew" style="height:54px">${ICON.check} جدّدت الاشتراك اليوم</button>
+          <button class="btn" id="sd-renew-other">${ICON.cal} جدّدته بتاريخ آخر</button>`}
+          <button class="btn ${s.cancelled || s.autoRenew ? 'primary' : ''}" id="sd-edit">${ICON.edit} تعديل</button>
           <button class="btn" id="sd-cancel">${s.cancelled ? '↩️ رجّعت الاشتراك' : '🚫 ألغيت الاشتراك'}</button>
           ${s.cancelled ? '' : `<button class="btn" id="sd-ics">${ICON.cal} أضف للتقويم</button>`}
-          <button class="btn danger ${s.cancelled ? '' : ''}" id="sd-del">${ICON.trash} حذف</button>
+          <button class="btn danger" id="sd-del">${ICON.trash} حذف</button>
         </div>
+        <div id="renewRow" class="row" style="margin-top:10px" hidden>
+          <input class="input grow" type="date" id="renewDate" value="${s.ended ? s.next : D.today()}">
+          <button class="btn primary" id="renewSave">حفظ</button>
+        </div>
+        ${(s.history || []).length ? `<h4 class="sec">سجل الاشتراك</h4><ul class="history">${[s.last, ...s.history].map((d, k) =>
+          `<li><b>${esc(greg(d, 'short'))}</b><span>${k === 0 ? 'آخر تجديد' : esc(hij(d))}</span></li>`).join('')}</ul>` : ''}
       </div>`, (root) => {
       $('#sd-edit', root).onclick = () => { closeSheet(); setTimeout(() => openEditor(raw), 120); };
+      const renew = (date) => {
+        const snap = { ...raw };
+        const after = S.renewSub(raw.id, date);
+        buzz([15, 40, 15]);
+        closeSheet();
+        toast(`👌 جدّدنا «${raw.name}» — ينتهي ${rel(after.next)}`, { label: 'تراجع', run: () => S.restore(snap) });
+      };
+      const r1 = $('#sd-renew', root);
+      if (r1) r1.onclick = () => renew(D.today());
+      const r2 = $('#sd-renew-other', root);
+      if (r2) r2.onclick = () => { $('#renewRow', root).hidden = false; $('#renewDate', root).focus(); };
+      const r3 = $('#renewSave', root);
+      if (r3) r3.onclick = () => { const d = $('#renewDate', root).value; if (D.parse(d)) renew(d); };
       $('#sd-cancel', root).onclick = () => {
         const snap = { ...raw };
         S.upsert({ ...raw, cancelled: !raw.cancelled, cancelledOn: raw.cancelled ? '' : D.today(), last: raw.start || raw.last });

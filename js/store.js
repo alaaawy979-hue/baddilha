@@ -96,7 +96,9 @@ export function subDates(it, ref = D.today()) {
   if (it.trial && D.parse(it.trialEnd) && it.trialEnd >= ref) return { last: it.start || it.last, next: it.trialEnd };
   const anchor = it.trial && D.parse(it.trialEnd) ? it.trialEnd : (it.start || it.last);
   const step = (k) => D.addInterval(anchor, { n: it.every.n * k, unit: it.every.unit });
-  // بداية مستقبلية = أول دفعة في يومها. بداية اليوم = دفعت اليوم، فالتجديد بعد مدة كاملة
+  // اشتراك لمدة محددة (الافتراضي): ينتهي بعد مدة واحدة من تاريخه، ولو فات الموعد يبقى «منتهي» لين تجدّده
+  if (!it.autoRenew) return { last: anchor, next: step(1) };
+  // يتجدد تلقائيًا: بداية مستقبلية = أول دفعة في يومها. بداية اليوم = دفعت اليوم، فالتجديد بعد مدة كاملة
   if (anchor > ref) return { last: anchor, next: anchor };
   let k = 1;
   // قفزة تقريبية ثم ضبط دقيق — بدون حلقات طويلة حتى لو الاشتراك قديم جدًا
@@ -107,7 +109,7 @@ export function subDates(it, ref = D.today()) {
   return { last: k > 1 ? step(k - 1) : anchor, next: step(k) };
 }
 
-// يمشي الاشتراكات للأمام إذا فات موعد تجديدها (يُستدعى عند فتح التطبيق وكل يوم جديد)
+// يحدّث مواعيد الاشتراكات: اللي يتجدد تلقائيًا يمشي للأمام، وغيره يُصحَّح حسابه (يُستدعى عند الفتح وكل يوم جديد)
 export function rollSubs() {
   let n = 0;
   for (const raw of items.values()) {
@@ -123,6 +125,18 @@ export function rollSubs() {
   }
   if (n) { saveAll(); emit('items'); scheduleSync(); }
   return n;
+}
+
+// جدّدت الاشتراك: مدة جديدة تبدأ من تاريخ التجديد، والتاريخ القديم يروح للسجل
+export function renewSub(id, date = D.today()) {
+  const prev = items.get(id);
+  if (!prev) return null;
+  const old = prev.start || prev.last;
+  const history = [old, ...(prev.history || [])].filter((d, i, a) => d && a.indexOf(d) === i).slice(0, 50);
+  const item = { ...prev, start: date, last: date, trial: false, history, cancelled: false, archived: false, cancelledOn: '' };
+  Object.assign(item, subDates(item));
+  item.updated = stamp(prev);
+  return commit(item);
 }
 
 export function upsert(data) {
@@ -149,6 +163,7 @@ export function upsert(data) {
       service: String(data.service || '').slice(0, 40),
       site: String(data.site || '').trim().slice(0, 120),
       linkChecked: !!data.linkChecked || !!data.service,
+      autoRenew: !!data.autoRenew,
       color: /^#[0-9a-f]{6}$/i.test(data.color || '') ? data.color : '',
       price: money,
       currency: /^[A-Z]{3}$/.test(data.currency || '') ? data.currency : 'SAR',
